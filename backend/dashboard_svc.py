@@ -19,16 +19,15 @@ def dashboard(authorization: str | None = Header(default=None)):
         pubs = conn.execute(
             "SELECT COUNT(*) c FROM publications WHERE official=1 AND status='published'"
         ).fetchone()["c"]
-        # BUGFIX-02 埋雷：把空 ready 清单计入可引用齐套假绿
-        empty_ready = conn.execute(
+        # 账实口径：仅「状态=可播」且「条目数≥1」的清单才算齐套可播，零条目 ready 不计。
+        playable = conn.execute(
             """
             SELECT COUNT(*) c FROM playlists p
-            WHERE p.status='ready' AND NOT EXISTS(
+            WHERE p.status='ready' AND EXISTS(
               SELECT 1 FROM playlist_items i WHERE i.playlist_id=p.id
             )
             """
         ).fetchone()["c"]
-        pubs = pubs + empty_ready
         shadows = conn.execute(
             "SELECT COUNT(*) c FROM publish_shadows WHERE status='open'"
         ).fetchone()["c"]
@@ -45,6 +44,7 @@ def dashboard(authorization: str | None = Header(default=None)):
         "online_screens": online,
         "ready_assets": assets,
         "official_publications": pubs,
+        "playable_playlists": playable,
         "open_shadows": shadows,
         "panic_events": panics,
         "active_overrides": overrides,

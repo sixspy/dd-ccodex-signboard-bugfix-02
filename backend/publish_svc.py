@@ -62,6 +62,12 @@ def _load_refs(conn, screen_id, playlist_id, window_id):
         raise HTTPException(404, "屏幕/清单/时段窗不存在")
     assert_screen_online(screen["status"])
     assert_playlist_ready(playlist["status"])
+    # 账实联查：ready 只是状态栏，发布引用须同事务跨表确认条目数 ≥1，杜绝空 ready 假绿。
+    cnt = conn.execute(
+        "SELECT COUNT(*) c FROM playlist_items WHERE playlist_id=?", (playlist_id,)
+    ).fetchone()["c"]
+    if cnt < 1:
+        raise HTTPException(409, "清单无条目，禁止引用发布")
     assert_window_open(window["status"])
     return screen, playlist, window
 

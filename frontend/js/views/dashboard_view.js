@@ -16,6 +16,7 @@ window.SB_VIEWS["dashboard-view"] = {
       { k: "screens", l: "屏幕总数", v: d.screens },
       { k: "online", l: "在线屏幕", v: d.online_screens },
       { k: "assets", l: "可播素材", v: d.ready_assets },
+      { k: "playable", l: "齐套可播清单", v: d.playable_playlists },
       { k: "pubs", l: "正式发布", v: d.official_publications },
       { k: "shadows", l: "待升正影子", v: d.open_shadows },
       { k: "ov", l: "生效覆盖", v: d.active_overrides },

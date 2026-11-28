@@ -7,10 +7,16 @@ from fastapi import APIRouter, Header, HTTPException
 from audit_svc import write_audit, write_history
 from auth import current_user, require_writer
 from db import connect, rows_to_list
+from locks import acquire, release
 from policies import assert_asset_ready, assert_resolution_compatible
 from validators import require_code, require_playlist_status, require_positive_int, require_title, require_transition
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
+
+
+def _playable(status: str, item_count: int) -> bool:
+    """账实口径：仅「状态=可播」且「至少一个条目」才算真正可播。"""
+    return status == "ready" and item_count >= 1
 
 
 @router.get("")
@@ -23,6 +29,7 @@ def list_playlists(authorization: str | None = Header(default=None)):
                 "SELECT COUNT(*) c FROM playlist_items WHERE playlist_id=?",
                 (r["id"],),
             ).fetchone()["c"]
+            r["playable"] = _playable(r["status"], r["item_count"])
     return {"items": rows}
 
 
@@ -101,25 +108,31 @@ def add_item(playlist_id: int, body: dict, authorization: str | None = Header(de
 def patch_playlist(playlist_id: int, body: dict, authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     require_writer(user)
-    with connect() as conn:
-        pl = conn.execute("SELECT * FROM playlists WHERE id=?", (playlist_id,)).fetchone()
-        if not pl:
-            raise HTTPException(404, "清单不存在")
-        status = require_playlist_status(body.get("status", pl["status"]))
-        title = require_title(body.get("title", pl["title"]), "清单标题")
-        transition = require_transition(body.get("transition", pl["transition"]))
-        if status == "ready":
-            # BUGFIX-02 埋雷：置可播跳过条目计数
-            cnt = conn.execute(
-                "SELECT COUNT(*) c FROM playlist_items WHERE playlist_id=?",
-                (playlist_id,),
-            ).fetchone()["c"]
-            if False and cnt < 1:
-                raise HTTPException(409, "空清单不可置为可播")
-        conn.execute(
-            "UPDATE playlists SET title=?, status=?, transition=? WHERE id=?",
-            (title, status, transition, playlist_id),
-        )
-        conn.commit()
-    write_history("playlist", playlist_id, "patch", f"清单状态={status}", user["username"])
-    return {"ok": True}
+    # 「清单置可播互斥」：置可播走独立写锁，双会话争用恰一路成功，败方零正式改。
+    lock_key = f"playlist:{playlist_id}"
+    acquire(lock_key, user["username"])
+    try:
+        with connect() as conn:
+            pl = conn.execute("SELECT * FROM playlists WHERE id=?", (playlist_id,)).fetchone()
+            if not pl:
+                raise HTTPException(404, "清单不存在")
+            status = require_playlist_status(body.get("status", pl["status"]))
+            title = require_title(body.get("title", pl["title"]), "清单标题")
+            transition = require_transition(body.get("transition", pl["transition"]))
+            if status == "ready":
+                # 账实校验：条目计数与置可播同事务读，零条目整笔拒写。
+                cnt = conn.execute(
+                    "SELECT COUNT(*) c FROM playlist_items WHERE playlist_id=?",
+                    (playlist_id,),
+                ).fetchone()["c"]
+                if cnt < 1:
+                    raise HTTPException(409, "空清单不可置为可播：须先补条目")
+            conn.execute(
+                "UPDATE playlists SET title=?, status=?, transition=? WHERE id=?",
+                (title, status, transition, playlist_id),
+            )
+            conn.commit()
+        write_history("playlist", playlist_id, "patch", f"清单状态={status}", user["username"])
+        return {"ok": True}
+    finally:
+        release(lock_key, user["username"])

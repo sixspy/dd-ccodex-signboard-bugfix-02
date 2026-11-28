@@ -13,18 +13,21 @@ router = APIRouter(prefix="/api/locks", tags=["locks"])
 def acquire(lock_key: str, holder: str, ttl_sec: int = 20) -> None:
     now = time.time()
     with connect() as conn:
-        row = conn.execute(
-            "SELECT holder, expires_at FROM write_locks WHERE lock_key=?",
-            (lock_key,),
-        ).fetchone()
-        if row and row["expires_at"] > now and row["holder"] != holder:
-            raise HTTPException(409, f"资源锁定中：{row['holder']}")
-        conn.execute(
+        # 原子抢占：单条 UPSERT 带条件，避免 SELECT→INSERT 的 TOCTOU 双成。
+        # 仅当锁已过期，或持有者就是自己时方可写入；否则 rowcount=0 → 拒绝。
+        cur = conn.execute(
             "INSERT INTO write_locks(lock_key,holder,expires_at) VALUES(?,?,?) "
-            "ON CONFLICT(lock_key) DO UPDATE SET holder=excluded.holder, expires_at=excluded.expires_at",
-            (lock_key, holder, now + ttl_sec),
+            "ON CONFLICT(lock_key) DO UPDATE SET holder=excluded.holder, expires_at=excluded.expires_at "
+            "WHERE write_locks.expires_at <= ? OR write_locks.holder = excluded.holder",
+            (lock_key, holder, now + ttl_sec, now),
         )
         conn.commit()
+        if cur.rowcount != 1:
+            row = conn.execute(
+                "SELECT holder FROM write_locks WHERE lock_key=?", (lock_key,)
+            ).fetchone()
+            who = row["holder"] if row else "unknown"
+            raise HTTPException(409, f"资源锁定中：{who}")
 
 
 def release(lock_key: str, holder: str) -> None:

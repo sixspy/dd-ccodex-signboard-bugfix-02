@@ -30,5 +30,13 @@
     "transition": "fade",
     "loop": false,
     "owner": "admin"
+  },
+  {
+    "code": "pl_legacy_empty",
+    "title": "零条目遗留清单",
+    "status": "ready",
+    "transition": "cut",
+    "loop": true,
+    "owner": "admin"
   }
 ]

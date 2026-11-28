@@ -71,6 +71,17 @@ def evaluate_screen(body: dict, authorization: str | None = Header(default=None)
                 (pub["playlist_id"],),
             ).fetchall()
         )
+        if not items:
+            # 账实联查：历史脏数据引用空清单不得空转假绿，须给出不可播原因。
+            return {
+                "source": "publication",
+                "version": pub["version"],
+                "playlist_id": pub["playlist_id"],
+                "window_id": pub["window_id"],
+                "play": None,
+                "reason": "清单无条目，无可播内容",
+                "now_hm": now_hm,
+            }
         return {
             "source": "publication",
             "version": pub["version"],

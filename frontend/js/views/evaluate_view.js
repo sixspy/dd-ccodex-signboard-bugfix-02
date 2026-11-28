@@ -3,7 +3,7 @@ window.SB_VIEWS["evaluate-view"] = {
   template: `
   <div class="panel">
     <h2>在线求值</h2>
-    <p class="lead">给定屏幕与时刻，计算应播内容（覆盖优先）。</p>
+    <p class="lead">给定屏幕与时刻，计算应播内容（覆盖优先）。空清单不产出可播内容，须给出原因。</p>
     <div class="row-form">
       <input v-model.number="screen_id" type="number" placeholder="屏幕ID" />
       <input v-model="now_hm" placeholder="HH:MM" />
